@@ -1,0 +1,114 @@
+#define BLYNK_TEMPLATE_ID "TMPL3282cO7QD"
+#define BLYNK_TEMPLATE_NAME "Sound Level Alert System"
+#define BLYNK_AUTH_TOKEN "Han4ll_UPdDSCchJfOvoVUBT_eIWzzd5"
+
+#include <ESP8266WiFi.h>
+#include <BlynkSimpleEsp8266.h>
+
+#include <arduinoFFT.h>
+#include <Wire.h>
+#include <LiquidCrystal_I2C.h>
+
+#define SAMPLES 64
+#define SAMPLING_FREQUENCY 4000
+
+char ssid[] = "girinath";
+char pass[] = "9659232069";
+
+double vReal[SAMPLES];
+double vImag[SAMPLES];
+
+ArduinoFFT<double> FFT = ArduinoFFT<double>(vReal, vImag, SAMPLES, SAMPLING_FREQUENCY);
+
+LiquidCrystal_I2C lcd(0x27,16,2);
+
+int micPin = A0;
+
+int redPin = D5;
+int greenPin = D6;
+int bluePin = D7;
+
+String level;
+
+void setup()
+{
+  Serial.begin(115200);
+
+  Blynk.begin(BLYNK_AUTH_TOKEN, ssid, pass);
+
+  pinMode(redPin, OUTPUT);
+  pinMode(greenPin, OUTPUT);
+  pinMode(bluePin, OUTPUT);
+
+  lcd.init();
+  lcd.backlight();
+}
+
+void loop()
+{
+  Blynk.run();
+
+  unsigned long sampling_period_us = round(1000000*(1.0/SAMPLING_FREQUENCY));
+
+  for(int i=0;i<SAMPLES;i++)
+  {
+    unsigned long t = micros();
+
+    vReal[i] = analogRead(micPin);
+    vImag[i] = 0;
+
+    while(micros() < (t + sampling_period_us));
+  }
+
+  FFT.windowing(FFTWindow::Hamming, FFTDirection::Forward);
+  FFT.compute(FFTDirection::Forward);
+  FFT.complexToMagnitude();
+
+  double peak = FFT.majorPeak();
+
+  Serial.print("Peak: ");
+  Serial.println(peak);
+
+  if(peak < 300)
+  {
+    level = "LOW";
+
+    digitalWrite(greenPin, HIGH);
+    digitalWrite(redPin, LOW);
+    digitalWrite(bluePin, LOW);
+  }
+  else if(peak < 1000)
+  {
+    level = "MEDIUM";
+
+    digitalWrite(greenPin, HIGH);
+    digitalWrite(redPin, HIGH);
+    digitalWrite(bluePin, LOW);
+  }
+  else
+  {
+    level = "HIGH";
+
+    digitalWrite(greenPin, LOW);
+    digitalWrite(redPin, HIGH);
+    digitalWrite(bluePin, LOW);
+
+    Blynk.logEvent("sound_alert", "High Sound Level Detected!");
+  }
+
+  lcd.clear();
+
+  lcd.setCursor(0,0);
+  lcd.print("Freq:");
+  lcd.print((int)peak);
+  lcd.print("Hz");
+
+  lcd.setCursor(0,1);
+  lcd.print("Level:");
+  lcd.print(level);
+
+  Blynk.virtualWrite(V0, peak);
+  Blynk.virtualWrite(V1, level);
+
+  delay(500);
+}
